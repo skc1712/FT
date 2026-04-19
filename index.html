@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Fitness Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  /* ── reset & base ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f5f5f2; --surface: #ffffff; --surface2: #eeeee9;
+    --border: #ddddda; --text: #1a1a18; --muted: #5f5e5a; --hint: #9e9d98;
+    --green: #1D9E75; --green-light: #E1F5EE; --green-dark: #0F6E56;
+    --purple: #7F77DD; --purple-light: #EEEDFE;
+    --red: #E24B4A; --amber: #BA7517; --amber-light: #FAEEDA;
+    --radius: 12px; --radius-sm: 8px; --radius-pill: 20px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a18; --surface: #242422; --surface2: #2e2e2b;
+      --border: #3a3a37; --text: #f0f0ec; --muted: #a0a09a; --hint: #6a6a65;
+      --green-light: #0a3d2a; --purple-light: #2a2660; --amber-light: #3a2a08;
+    }
+  }
+  html { font-size: 16px; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  /* ── layout ── */
+  .app { max-width: 680px; margin: 0 auto; padding: 1.5rem 1rem 5rem; }
+  .app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
+  .app-title { font-size: 18px; font-weight: 500; }
+  .app-subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .sync-badge { font-size: 11px; padding: 3px 10px; border-radius: var(--radius-pill); border: 0.5px solid var(--border); color: var(--muted); }
+  .sync-badge.ok { color: var(--green-dark); border-color: var(--green); background: var(--green-light); }
+  .sync-badge.err { color: var(--amber); border-color: var(--amber); background: var(--amber-light); }
+
+  /* ── setup banner ── */
+  .setup-banner { background: var(--amber-light); border: 0.5px solid var(--amber); border-radius: var(--radius); padding: 1rem 1.25rem; margin-bottom: 1.5rem; }
+  .setup-banner h2 { font-size: 14px; font-weight: 500; color: var(--amber); margin-bottom: 6px; }
+  .setup-banner p { font-size: 13px; color: var(--muted); line-height: 1.6; margin-bottom: 8px; }
+  .setup-banner code { font-family: monospace; background: var(--surface2); padding: 2px 6px; border-radius: 4px; font-size: 12px; }
+  .setup-inputs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .setup-inputs input { font-size: 12px; padding: 8px 10px; border: 0.5px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: monospace; width: 100%; }
+  .setup-inputs button { padding: 8px 16px; border-radius: var(--radius-sm); border: 0.5px solid var(--green); background: var(--green-light); color: var(--green-dark); font-size: 13px; font-weight: 500; cursor: pointer; }
+
+  /* ── bottom nav ── */
+  .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); border-top: 0.5px solid var(--border); display: flex; z-index: 10; }
+  .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 0 12px; cursor: pointer; font-size: 10px; color: var(--muted); gap: 3px; border: none; background: none; }
+  .nav-item.active { color: var(--green); }
+  .nav-icon { font-size: 20px; line-height: 1; }
+  .screen { display: none; }
+  .screen.visible { display: block; }
+
+  /* ── metric cards ── */
+  .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; margin-bottom: 1.25rem; }
+  .metric { background: var(--surface2); border-radius: var(--radius-sm); padding: 10px 12px; }
+  .metric-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .metric-val { font-size: 24px; font-weight: 500; line-height: 1; }
+  .metric-sub { font-size: 10px; color: var(--hint); margin-top: 3px; }
+
+  /* ── streak calendar ── */
+  .streak-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-bottom: 1.25rem; }
+  .s-dot { aspect-ratio: 1; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 500; cursor: default; }
+  .s-done { background: var(--green-light); color: var(--green-dark); }
+  .s-skip { background: var(--surface2); color: var(--hint); }
+  .s-today { background: var(--green); color: #fff; }
+
+  /* ── section label ── */
+  .slabel { font-size: 11px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; margin-top: 1.25rem; }
+
+  /* ── log form ── */
+  .card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 1rem; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .field label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+  .field input, .field select, .field textarea {
+    width: 100%; font-size: 14px; padding: 9px 11px;
+    border: 0.5px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface); color: var(--text); font-family: inherit;
+  }
+  .field textarea { height: 64px; resize: vertical; }
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { padding: 5px 12px; border-radius: var(--radius-pill); font-size: 12px; cursor: pointer; border: 0.5px solid var(--border); background: transparent; color: var(--muted); }
+  .chip.on { background: var(--green-light); color: var(--green-dark); border-color: var(--green); }
+  .chip.mood-on { background: var(--surface2); color: var(--text); border-color: var(--muted); font-weight: 500; }
+  .pain-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .pain-row input[type=range] { flex: 1; accent-color: var(--green); }
+  .pain-val { font-size: 14px; font-weight: 500; min-width: 18px; }
+  .primary-btn { padding: 10px 24px; border-radius: var(--radius-sm); font-size: 14px; font-weight: 500; cursor: pointer; border: none; background: var(--green); color: #fff; }
+  .primary-btn:active { opacity: 0.85; }
+  .save-confirm { font-size: 12px; color: var(--green); margin-left: 10px; opacity: 0; transition: opacity 0.3s; }
+  .save-confirm.show { opacity: 1; }
+
+  /* ── entry cards ── */
+  .entry-list { display: flex; flex-direction: column; gap: 8px; }
+  .entry { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 12px; }
+  .entry-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .entry-date { font-size: 13px; font-weight: 500; }
+  .entry-meta { font-size: 12px; color: var(--muted); }
+  .tag-row { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 5px; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--green-light); color: var(--green-dark); }
+  .entry-note { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 4px; }
+  .del-btn { font-size: 11px; color: var(--hint); background: none; border: none; cursor: pointer; padding: 0; }
+  .del-btn:hover { color: var(--red); }
+  .empty { font-size: 13px; color: var(--hint); text-align: center; padding: 2rem 0; }
+
+  /* ── charts ── */
+  .chart-box { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 1rem; }
+  .chart-box canvas { display: block; }
+
+  /* ── loading ── */
+  .loader { text-align: center; padding: 3rem; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- header -->
+  <div class="app-header">
+    <div>
+      <div class="app-title">Fitness tracker</div>
+      <div class="app-subtitle">Private · Personal</div>
+    </div>
+    <span class="sync-badge" id="sync-badge">connecting...</span>
+  </div>
+
+  <!-- setup banner (shown until keys saved) -->
+  <div class="setup-banner" id="setup-banner" style="display:none;">
+    <h2>One-time setup — add your Supabase keys</h2>
+    <p>Go to <strong>supabase.com</strong> → your project → <strong>Settings → API</strong> and paste the two values below. Your data will then sync across all your devices.</p>
+    <div class="setup-inputs">
+      <input id="sb-url" type="text" placeholder="Project URL  (https://xxxx.supabase.co)" />
+      <input id="sb-key" type="text" placeholder="Anon public key  (eyJ...)" />
+      <button onclick="saveKeys()">Save and connect</button>
+    </div>
+  </div>
+
+  <!-- dashboard -->
+  <div class="screen visible" id="screen-dash">
+    <div class="metric-grid">
+      <div class="metric"><div class="metric-label">Total</div><div class="metric-val" id="m-total">—</div></div>
+      <div class="metric"><div class="metric-label">This week</div><div class="metric-val" id="m-week">—</div></div>
+      <div class="metric"><div class="metric-label">Streak</div><div class="metric-val" id="m-streak">—</div><div class="metric-sub">days</div></div>
+      <div class="metric"><div class="metric-label">Best</div><div class="metric-val" id="m-best">—</div><div class="metric-sub">days</div></div>
+    </div>
+    <div class="slabel" style="margin-top:0;">Last 30 days</div>
+    <div class="streak-grid" id="streak-grid"></div>
+    <div class="slabel">Recent sessions</div>
+    <div class="entry-list" id="recent-list"><div class="loader">Loading...</div></div>
+  </div>
+
+  <!-- log -->
+  <div class="screen" id="screen-log">
+    <div class="card">
+      <div class="form-row">
+        <div class="field"><label>Date</label><input type="date" id="log-date"></div>
+        <div class="field"><label>Duration (min)</label><input type="number" id="log-dur" placeholder="30" min="5" max="180" step="5"></div>
+      </div>
+      <div class="slabel" style="margin-top:0;">Activities</div>
+      <div class="chip-row" id="act-chips">
+        <button class="chip" onclick="toggleChip(this,'Bike')">Bike</button>
+        <button class="chip" onclick="toggleChip(this,'Swimming')">Swimming</button>
+        <button class="chip" onclick="toggleChip(this,'Push-ups')">Push-ups</button>
+        <button class="chip" onclick="toggleChip(this,'Pull-ups')">Pull-ups</button>
+        <button class="chip" onclick="toggleChip(this,'Plank')">Plank</button>
+        <button class="chip" onclick="toggleChip(this,'Walk')">Walk</button>
+        <button class="chip" onclick="toggleChip(this,'Yoga')">Yoga</button>
+        <button class="chip" onclick="toggleChip(this,'Core')">Core</button>
+        <button class="chip" onclick="toggleChip(this,'Stretch')">Stretch</button>
+      </div>
+      <div class="slabel">How did it feel?</div>
+      <div class="chip-row" id="mood-chips">
+        <button class="chip" onclick="selectMood(this,'Great')">Great</button>
+        <button class="chip" onclick="selectMood(this,'Good')">Good</button>
+        <button class="chip" onclick="selectMood(this,'OK')">OK</button>
+        <button class="chip" onclick="selectMood(this,'Tired')">Tired</button>
+        <button class="chip" onclick="selectMood(this,'Pain')">Pain</button>
+      </div>
+      <div class="slabel">Pain level (0 = none · 5 = bad)</div>
+      <div class="pain-row">
+        <input type="range" min="0" max="5" step="1" value="0" id="pain-slider" oninput="document.getElementById('pain-out').textContent=this.value">
+        <span class="pain-val" id="pain-out">0</span>
+      </div>
+      <div class="field" style="margin-bottom:14px;">
+        <label>Notes</label>
+        <textarea id="log-note" placeholder="How you felt, what worked, anything notable..."></textarea>
+      </div>
+      <div style="display:flex;align-items:center;">
+        <button class="primary-btn" onclick="saveEntry()">Save session</button>
+        <span class="save-confirm" id="save-confirm">Saved!</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- history -->
+  <div class="screen" id="screen-history">
+    <div class="entry-list" id="history-list"><div class="loader">Loading...</div></div>
+  </div>
+
+  <!-- charts -->
+  <div class="screen" id="screen-charts">
+    <div class="slabel" style="margin-top:0;">Sessions per week</div>
+    <div class="chart-box"><div style="position:relative;height:180px;"><canvas id="c-weekly" role="img" aria-label="Sessions per week bar chart">Weekly sessions.</canvas></div></div>
+    <div class="slabel">Pain trend</div>
+    <div class="chart-box"><div style="position:relative;height:160px;"><canvas id="c-pain" role="img" aria-label="Pain level over time line chart">Pain trend.</canvas></div></div>
+    <div class="slabel">Activity mix</div>
+    <div class="chart-box" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+      <div style="position:relative;width:160px;height:160px;flex-shrink:0;"><canvas id="c-acts" role="img" aria-label="Activity breakdown donut chart">Activity mix.</canvas></div>
+      <div id="acts-legend" style="font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+    <div class="empty" id="charts-empty" style="display:none;">Log a few sessions to see your charts evolve.</div>
+  </div>
+
+</div>
+
+<!-- bottom nav -->
+<nav class="bottom-nav">
+  <button class="nav-item active" onclick="showScreen('dash',this)" id="nav-dash">
+    <span class="nav-icon">&#9711;</span>Dashboard
+  </button>
+  <button class="nav-item" onclick="showScreen('log',this)" id="nav-log">
+    <span class="nav-icon">&#43;</span>Log
+  </button>
+  <button class="nav-item" onclick="showScreen('history',this)" id="nav-history">
+    <span class="nav-icon">&#9776;</span>History
+  </button>
+  <button class="nav-item" onclick="showScreen('charts',this)" id="nav-charts">
+    <span class="nav-icon">&#9641;</span>Charts
+  </button>
+</nav>
+
+<script>
+const COLORS = ['#1D9E75','#7F77DD','#D85A30','#378ADD','#D4537E','#BA7517','#639922','#888','#E24B4A'];
+let supabase = null;
+let entries = [];
+let selectedActs = [];
+let selectedMood = '';
+let cWeekly, cPain, cActs;
+
+/* ── Supabase init ── */
+function getKeys() {
+  return { url: localStorage.getItem('sb_url'), key: localStorage.getItem('sb_key') };
+}
+function saveKeys() {
+  const url = document.getElementById('sb-url').value.trim();
+  const key = document.getElementById('sb-key').value.trim();
+  if (!url || !key) { alert('Please enter both values.'); return; }
+  localStorage.setItem('sb_url', url);
+  localStorage.setItem('sb_key', key);
+  location.reload();
+}
+async function initSupabase() {
+  const { url, key } = getKeys();
+  if (!url || !key) {
+    document.getElementById('setup-banner').style.display = 'block';
+    setBadge('setup needed', 'err');
+    entries = [];
+    refreshAll();
+    return;
+  }
+  try {
+    supabase = window.supabase.createClient(url, key);
+    await ensureTable();
+    setBadge('synced', 'ok');
+    await loadEntries();
+  } catch(e) {
+    console.error(e);
+    setBadge('connection error', 'err');
+    document.getElementById('setup-banner').style.display = 'block';
+  }
+}
+async function ensureTable() {
+  /* Try to select — if table missing, create it via RPC won't work on free tier,
+     so we just attempt insert later and surface errors clearly. */
+  const { error } = await supabase.from('fitness_sessions').select('id').limit(1);
+  if (error && error.code === '42P01') {
+    throw new Error('Table missing — see setup instructions below.');
+  }
+}
+function setBadge(text, cls) {
+  const b = document.getElementById('sync-badge');
+  b.textContent = text; b.className = 'sync-badge ' + (cls||'');
+}
+
+/* ── CRUD ── */
+async function loadEntries() {
+  if (!supabase) { entries = []; refreshAll(); return; }
+  const { data, error } = await supabase
+    .from('fitness_sessions')
+    .select('*')
+    .order('date', { ascending: false });
+  if (error) { console.error(error); setBadge('load error','err'); entries=[]; }
+  else entries = data || [];
+  refreshAll();
+}
+async function insertEntry(entry) {
+  if (!supabase) return;
+  const { error } = await supabase.from('fitness_sessions').upsert(entry, { onConflict: 'date' });
+  if (error) { alert('Save failed: ' + error.message); }
+}
+async function removeEntry(date) {
+  if (!supabase) return;
+  await supabase.from('fitness_sessions').delete().eq('date', date);
+}
+
+/* ── UI helpers ── */
+function toDateStr(d) { return d.toISOString().slice(0,10); }
+function fmtDate(ds) {
+  return new Date(ds+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+}
+function showScreen(id, btn) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('visible'));
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+  document.getElementById('screen-'+id).classList.add('visible');
+  btn.classList.add('active');
+  if (id === 'charts') renderCharts();
+}
+function toggleChip(btn, val) {
+  if (selectedActs.includes(val)) { selectedActs = selectedActs.filter(a=>a!==val); btn.classList.remove('on'); }
+  else { selectedActs.push(val); btn.classList.add('on'); }
+}
+function selectMood(btn, val) {
+  document.querySelectorAll('#mood-chips .chip').forEach(b=>b.classList.remove('mood-on'));
+  btn.classList.add('mood-on'); selectedMood = val;
+}
+
+/* ── save ── */
+async function saveEntry() {
+  const date = document.getElementById('log-date').value;
+  const dur = parseInt(document.getElementById('log-dur').value)||0;
+  const note = document.getElementById('log-note').value.trim();
+  const pain = parseInt(document.getElementById('pain-slider').value);
+  if (!date) { alert('Please pick a date.'); return; }
+  const entry = { date, duration_min: dur, activities: selectedActs, mood: selectedMood, pain, note };
+  await insertEntry(entry);
+  await loadEntries();
+  document.getElementById('log-date').value = toDateStr(new Date());
+  document.getElementById('log-dur').value = '';
+  document.getElementById('log-note').value = '';
+  document.getElementById('pain-slider').value = 0;
+  document.getElementById('pain-out').textContent = '0';
+  selectedActs = []; selectedMood = '';
+  document.querySelectorAll('#act-chips .chip').forEach(b=>b.classList.remove('on'));
+  document.querySelectorAll('#mood-chips .chip').forEach(b=>b.classList.remove('mood-on'));
+  const c = document.getElementById('save-confirm');
+  c.classList.add('show'); setTimeout(()=>c.classList.remove('show'),2000);
+}
+async function deleteEntry(date) {
+  if (!confirm('Remove this session?')) return;
+  await removeEntry(date);
+  await loadEntries();
+}
+
+/* ── refresh ── */
+function refreshAll() {
+  renderDashboard();
+  renderHistory();
+}
+function renderDashboard() {
+  document.getElementById('m-total').textContent = entries.length;
+  const now = new Date();
+  const weekStart = new Date(now); weekStart.setDate(now.getDate()-now.getDay());
+  document.getElementById('m-week').textContent = entries.filter(e=>new Date(e.date)>=weekStart).length;
+
+  const dateSet = new Set(entries.map(e=>e.date));
+  const today = toDateStr(new Date());
+  let streak = 0, d = new Date();
+  while (dateSet.has(toDateStr(d))) { streak++; d.setDate(d.getDate()-1); }
+
+  const sorted = [...entries].sort((a,b)=>a.date.localeCompare(b.date));
+  let best = streak, cur = sorted.length ? 1 : 0;
+  for (let i=1;i<sorted.length;i++) {
+    const diff=(new Date(sorted[i].date)-new Date(sorted[i-1].date))/86400000;
+    if (diff===1){cur++;best=Math.max(best,cur);}else cur=1;
+  }
+  document.getElementById('m-streak').textContent = streak;
+  document.getElementById('m-best').textContent = best;
+
+  const grid = document.getElementById('streak-grid');
+  grid.innerHTML='';
+  for (let i=29;i>=0;i--) {
+    const dd=new Date(); dd.setDate(dd.getDate()-i);
+    const ds=toDateStr(dd);
+    const el=document.createElement('div');
+    el.className='s-dot '+(ds===today?'s-today':dateSet.has(ds)?'s-done':'s-skip');
+    el.title=ds; el.textContent=dd.getDate();
+    grid.appendChild(el);
+  }
+
+  const recent = entries.slice(0,3);
+  const rl = document.getElementById('recent-list');
+  rl.innerHTML = recent.length ? recent.map(entryHTML).join('') : '<div class="empty">No sessions yet — log your first one!</div>';
+}
+function entryHTML(e) {
+  const acts = (e.activities||[]);
+  return `<div class="entry">
+    <div class="entry-head">
+      <span class="entry-date">${fmtDate(e.date)}</span>
+      <span class="entry-meta">${e.mood||''} ${e.duration_min?e.duration_min+'min':''}</span>
+    </div>
+    <div class="tag-row">${acts.map(a=>`<span class="tag">${a}</span>`).join('')}</div>
+    ${e.pain>0?`<div style="font-size:11px;color:var(--amber);margin-bottom:3px;">Pain: ${e.pain}/5</div>`:''}
+    ${e.note?`<div class="entry-note">${e.note}</div>`:''}
+  </div>`;
+}
+function renderHistory() {
+  const hl = document.getElementById('history-list');
+  if (!entries.length) { hl.innerHTML='<div class="empty">No sessions yet.</div>'; return; }
+  hl.innerHTML = entries.map(e=>`<div class="entry">
+    <div class="entry-head">
+      <span class="entry-date">${fmtDate(e.date)}</span>
+      <button class="del-btn" onclick="deleteEntry('${e.date}')">remove</button>
+    </div>
+    <div class="entry-meta" style="margin-bottom:5px;">${e.mood||''} ${e.duration_min?e.duration_min+'min':''}</div>
+    <div class="tag-row">${(e.activities||[]).map(a=>`<span class="tag">${a}</span>`).join('')}</div>
+    ${e.pain>0?`<div style="font-size:11px;color:var(--amber);margin-top:3px;">Pain: ${e.pain}/5</div>`:''}
+    ${e.note?`<div class="entry-note">${e.note}</div>`:''}
+  </div>`).join('');
+}
+function renderCharts() {
+  const ce = document.getElementById('charts-empty');
+  if (!entries.length) { ce.style.display='block'; return; }
+  ce.style.display='none';
+
+  const weeks={};
+  [...entries].forEach(e=>{
+    const d=new Date(e.date); const m=new Date(d); m.setDate(d.getDate()-((d.getDay()+6)%7));
+    const wk=toDateStr(m); weeks[wk]=(weeks[wk]||0)+1;
+  });
+  const wkKeys=Object.keys(weeks).sort().slice(-10);
+  if (cWeekly) cWeekly.destroy();
+  cWeekly=new Chart(document.getElementById('c-weekly'),{
+    type:'bar',
+    data:{labels:wkKeys.map(k=>k.slice(5)),datasets:[{label:'Sessions',data:wkKeys.map(k=>weeks[k]),backgroundColor:'#5DCAA5',borderRadius:4}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{stepSize:1}}}}
+  });
+
+  const pe=[...entries].filter(e=>e.pain!=null).sort((a,b)=>a.date.localeCompare(b.date)).slice(-20);
+  if (cPain) cPain.destroy();
+  cPain=new Chart(document.getElementById('c-pain'),{
+    type:'line',
+    data:{labels:pe.map(e=>e.date.slice(5)),datasets:[{label:'Pain',data:pe.map(e=>e.pain),borderColor:'#D85A30',backgroundColor:'rgba(216,90,48,0.08)',fill:true,tension:0.3,pointRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0,max:5,ticks:{stepSize:1}}}}
+  });
+
+  const ac={};
+  entries.forEach(e=>(e.activities||[]).forEach(a=>ac[a]=(ac[a]||0)+1));
+  const al=Object.keys(ac);
+  document.getElementById('acts-legend').innerHTML=al.map((l,i)=>`<span style="display:flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:2px;background:${COLORS[i%COLORS.length]};flex-shrink:0;"></span>${l} (${ac[l]})</span>`).join('');
+  if (cActs) cActs.destroy();
+  cActs=new Chart(document.getElementById('c-acts'),{
+    type:'doughnut',
+    data:{labels:al,datasets:[{data:al.map(k=>ac[k]),backgroundColor:COLORS.slice(0,al.length),borderWidth:0}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}
+  });
+}
+
+/* ── boot ── */
+document.getElementById('log-date').value = toDateStr(new Date());
+initSupabase();
+</script>
+</body>
+</html>
